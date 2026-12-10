@@ -252,12 +252,15 @@ left, right = st.columns([1.05, 1.45], gap="large")
 with left:
     with st.container(border=True):
         st.markdown(
-            '<div class="panel-header"><h2 class="panel-title">Product Studio</h2></div>'
-            '<p class="panel-subtitle">Upload product photos, add specifications, or load a demo preset.</p>',
+            '<div class="panel-header"><h2 class="panel-title">1. Describe Your Product</h2></div>'
+            '<p class="panel-subtitle">Follow these quick steps to generate store-ready copy and live market insights.</p>',
             unsafe_allow_html=True,
         )
 
-        st.markdown('<div class="section-micro-label">Quick-Fill Demo Presets</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="step-badge-row"><span class="step-chip">STEP 1</span><span class="step-label">Try an example</span></div>',
+            unsafe_allow_html=True,
+        )
         preset_cols = st.columns(len(PRESETS), gap="small")
         for idx, preset_name in enumerate(PRESETS):
             with preset_cols[idx]:
@@ -269,16 +272,20 @@ with left:
                     use_container_width=True,
                 )
 
+        st.markdown(
+            '<div class="step-badge-row"><span class="step-chip">STEP 2</span><span class="step-label">Add product photos</span></div>',
+            unsafe_allow_html=True,
+        )
         uploaded_files = st.file_uploader(
-            "Upload Product Images (optional; select multiple)",
+            "Upload product photos (optional; you can select multiple)",
             type=["png", "jpg", "jpeg", "webp"],
             accept_multiple_files=True,
             key=f"uploaded_files_{st.session_state['uploader_key']}",
-            help="Upload several views of the same product for better visual context.",
+            help="Upload a few angles of the same item so AI can spot visual details accurately.",
         )
 
         if uploaded_files:
-            count_label = "1 image attached" if len(uploaded_files) == 1 else f"{len(uploaded_files)} images attached"
+            count_label = "📸 1 photo ready" if len(uploaded_files) == 1 else f"📸 {len(uploaded_files)} photos ready"
             st.markdown(f'<span class="image-badge">{count_label}</span>', unsafe_allow_html=True)
             preview_cols = st.columns(min(3, len(uploaded_files)), gap="small")
             for index, uploaded_file in enumerate(uploaded_files):
@@ -294,48 +301,55 @@ with left:
                 except Exception:
                     st.warning(f"Could not preview {uploaded_file.name}. Please use a valid image.")
 
+        st.markdown(
+            '<div class="step-badge-row"><span class="step-chip">STEP 3</span><span class="step-label">Product details</span></div>',
+            unsafe_allow_html=True,
+        )
         product_name = st.text_input(
             "Product Name or Category",
             key="product_name_input",
             placeholder="e.g., Lumière Silk Face Cleanser or wireless earphones",
-            help="Enter a specific product for its SEO package, or a broad category to compare alternatives.",
+            help="Enter a specific item for tailored copy, or a broad category to compare top options.",
         )
         features = st.text_area(
-            "Product Features / Notes (optional)",
+            "Key Details / Notes (optional)",
             key="features_input",
-            placeholder="Ingredients, specifications, materials, benefits, price, or other known details",
-            height=120,
+            placeholder="Materials, ingredients, key benefits, price, or anything shoppers should know",
+            height=118,
         )
 
+        st.markdown(
+            '<div class="step-badge-row"><span class="step-chip">STEP 4</span><span class="step-label">Style &amp; market</span></div>',
+            unsafe_allow_html=True,
+        )
         sub_left, sub_right = st.columns(2, gap="small")
         with sub_left:
             market = st.text_input(
                 "Target Market / Country (optional)",
                 key="market_input",
-                placeholder="e.g., India, United Kingdom, US",
-                help="Used to make competitor availability and estimated price comparisons more relevant.",
+                placeholder="e.g., India, UK, United States",
+                help="Tailors pricing currency and store availability to your shoppers.",
             )
         with sub_right:
             tone = st.selectbox(
-                "Tone of Voice",
+                "Writing Style",
                 TONE_OPTIONS,
                 key="tone_input",
             )
 
-        st.markdown('<div class="section-micro-label">SEO Targeting</div>', unsafe_allow_html=True)
         seo_keywords = st.text_input(
-            "SEO Keywords (optional)",
+            "Search Keywords to Include (optional)",
             key="seo_keywords_input",
             placeholder="e.g., wireless earbuds, Bluetooth earphones",
         )
 
         generate_btn = st.button(
-            "Generate SEO & Research Package",
+            "✨ Generate Product SEO & Research",
             type="primary",
             use_container_width=True,
         )
         st.button(
-            "Clear / Reset Studio",
+            "Start Over",
             on_click=_reset_studio,
             use_container_width=True,
         )
@@ -345,12 +359,12 @@ with right:
         active_pkg = st.session_state.get("generated_package")
         if active_pkg:
             safe_subject = html.escape(active_pkg.get("research_subject", "Product"))
-            workspace_subtitle = f"Research subject: <strong>{safe_subject}</strong>"
+            workspace_subtitle = f"Showing results for: <strong>{safe_subject}</strong>"
         else:
-            workspace_subtitle = "Structured SEO assets, review synthesis, and competitor evidence appear here."
+            workspace_subtitle = "Your titles, descriptions, buyer reviews, and competitor table will appear here."
 
         st.markdown(
-            '<div class="panel-header"><h2 class="panel-title">Generated Workspace</h2></div>'
+            '<div class="panel-header"><h2 class="panel-title">2. Your SEO &amp; Market Pack</h2></div>'
             f'<p class="panel-subtitle">{workspace_subtitle}</p>',
             unsafe_allow_html=True,
         )
@@ -475,25 +489,25 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                 )
                 st.stop()
 
-            status_box = st.status("Running research & SEO pipeline...", expanded=True)
+            status_box = st.status("Creating your SEO & market pack...", expanded=True)
             try:
                 with status_box:
                     if image_count:
-                        st.write(f"Processed {image_count} uploaded image(s) with EXIF normalization.")
+                        st.write(f"Preparing your {image_count} product photo(s)...")
                     else:
-                        st.write("Prepared written product context (no images uploaded).")
+                        st.write("Reading your product details...")
 
                     market_text = market.strip() or "India"
                     # Identify the uploaded product before searching; otherwise a generic
                     # placeholder leads to unrelated pages (e.g. Getty Images reviews).
                     if product_name.strip():
                         research_subject = product_name.strip()
-                        st.write(f"Research subject: **{research_subject}**")
+                        st.write(f"Researching: **{research_subject}**")
                     elif features.strip():
                         research_subject = features.strip()
-                        st.write("Using supplied product notes as research subject.")
+                        st.write("Using your product notes to search the market...")
                     elif image_count:
-                        st.write("Visually identifying product from uploaded image(s)...")
+                        st.write("Looking at your photos to identify the product...")
                         identify_prompt = (
                             "Identify the product shown in the attached image(s) for web research. "
                             "Return a concise search identity: visible brand, product type, distinctive "
@@ -505,7 +519,7 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                             config=types.GenerateContentConfig(temperature=0.1),
                         )
                         research_subject = (identify_response.text or "").strip() or "product identified from image"
-                        st.write(f"Identified visual subject: **{research_subject}**")
+                        st.write(f"Spotted product: **{research_subject}**")
                     else:
                         research_subject = "product"
 
@@ -525,7 +539,7 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                             ("alternatives", f'{research_subject} similar products alternatives current prices {market_text}'),
                         ]
 
-                    st.write(f"Querying Tavily across {len(query_plan)} research stages...")
+                    st.write("Searching live listings, customer reviews, and alternatives...")
                     candidate_results = []
                     seen_urls = set()
                     for task, query in query_plan:
@@ -541,7 +555,7 @@ Remember: a search result snippet alone may not establish that a claim is true. 
 
                     search_results = filter_relevant_sources(candidate_results, research_subject, limit=8)
                     st.write(
-                        f"Kept {len(search_results)} of {len(candidate_results)} candidate sources after relevance scoring."
+                        f"Filtering out low-quality pages (kept {len(search_results)} of {len(candidate_results)} reliable sources)..."
                     )
 
                     if not search_results:
@@ -573,7 +587,7 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                             "Do not claim pages were independently verified; extracted source text may be incomplete.\n"
                         )
 
-                    st.write(f"Synthesizing 10-section report with `{model_name}`...")
+                    st.write("Writing your SEO copy and market report...")
                     grounded_contents = [contents[0], "\n\n" + research_context, *contents[1:]]
                     response = client.models.generate_content(
                         model=model_name,
@@ -601,7 +615,7 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                         "model_name": model_name,
                         "zero_evidence": not bool(search_results),
                     }
-                    status_box.update(label="Research & SEO package ready", state="complete", expanded=False)
+                    status_box.update(label="Your SEO & market pack is ready!", state="complete", expanded=False)
 
             except APIError as exc:
                 had_error = True
@@ -681,14 +695,14 @@ Remember: a search result snippet alone may not establish that a claim is true. 
             dl_col, copy_col = st.columns([1.45, 1], gap="small")
             with dl_col:
                 st.download_button(
-                    label="Download Markdown (.md)",
+                    label="⬇️ Download Report (.md)",
                     data=package["report_text"],
                     file_name="product_seo_research_package.md",
                     mime="text/markdown",
                     use_container_width=True,
                 )
             with copy_col:
-                with st.popover("Copy Raw Markdown", use_container_width=True):
+                with st.popover("📋 Copy Raw Text", use_container_width=True):
                     st.caption("Click the copy icon in the top-right corner of the code block below.")
                     st.code(package["report_text"], language="markdown")
 
@@ -696,11 +710,11 @@ Remember: a search result snippet alone may not establish that a claim is true. 
             if package.get("is_structured") and sections:
                 tab_seo, tab_reviews, tab_comp, tab_sources, tab_full = st.tabs(
                     [
-                        "SEO & Copy (1–6)",
-                        "Reviews & Verdict (7–8)",
-                        "Competitors (9)",
-                        "Sources & Evidence (10)",
-                        "Full Report",
+                        "✍️ SEO & Copy",
+                        "⭐ Reviews & Verdict",
+                        "⚖️ Competitors",
+                        "🔗 Verified Sources",
+                        "📄 Full Report",
                     ]
                 )
 
@@ -714,7 +728,11 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                                 char_target = (1, 60)
                             elif num == 5:
                                 char_target = (150, 160)
-                            render_section_block(sections[num], char_target=char_target)
+                            render_section_block(
+                                sections[num],
+                                char_target=char_target,
+                                wrapped_card=True,
+                            )
 
                 with tab_reviews:
                     has_review_sections = False
@@ -734,7 +752,10 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                 with tab_sources:
                     if 10 in sections:
                         render_section_block(sections[10])
-                    st.markdown('<div class="section-micro-label">Vetted Candidate Sources</div>', unsafe_allow_html=True)
+                    st.markdown(
+                        '<div class="step-badge-row"><span class="step-chip">SOURCES</span><span class="step-label">Web Pages Checked</span></div>',
+                        unsafe_allow_html=True,
+                    )
                     render_evidence_cards(package["search_results"])
 
                 with tab_full:
@@ -743,7 +764,10 @@ Remember: a search result snippet alone may not establish that a claim is true. 
                 # Safe fallback: preserve every line verbatim when headings deviate from ### 1.–### 10.
                 st.markdown(package["report_text"])
                 st.divider()
-                st.markdown('<div class="section-micro-label">Vetted Candidate Sources</div>', unsafe_allow_html=True)
+                st.markdown(
+                    '<div class="step-badge-row"><span class="step-chip">SOURCES</span><span class="step-label">Web Pages Checked</span></div>',
+                    unsafe_allow_html=True,
+                )
                 render_evidence_cards(package["search_results"])
 
 render_footer()

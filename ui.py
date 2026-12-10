@@ -13,7 +13,7 @@ TONE_OPTIONS = [
 ]
 
 PRESETS = {
-    "Titan Analog Watch": {
+    "⌚ Titan Watch": {
         "product_name": "Titan Rose Gold Analog Watch White Dial",
         "features": (
             "Rose gold-tone stainless steel case and strap, crisp white dial with "
@@ -23,7 +23,7 @@ PRESETS = {
         "market": "India",
         "tone": "Minimalist & Luxury",
     },
-    "Silk Face Cleanser": {
+    "🧴 Face Cleanser": {
         "product_name": "Lumière Silk Face Cleanser",
         "features": (
             "Gentle pH-balanced daily gel-to-milk facial cleanser formulated for sensitive skin; "
@@ -33,7 +33,7 @@ PRESETS = {
         "market": "United States",
         "tone": "Minimalist & Luxury",
     },
-    "Wireless Earbuds": {
+    "🎧 Wireless Earbuds": {
         "product_name": "wireless earphones",
         "features": (
             "Active noise cancellation, Bluetooth 5.3, compact pocket charging case, "
@@ -54,7 +54,7 @@ _LEADING_LABEL_RE = re.compile(
 
 
 def load_css() -> None:
-    """Load custom SaaS design tokens and component styles from styles.css."""
+    """Load custom vibrant SaaS design tokens and component styles from styles.css."""
     css_path = Path(__file__).resolve().parent / "styles.css"
     if css_path.exists():
         css_text = css_path.read_text(encoding="utf-8")
@@ -70,24 +70,26 @@ def _safe_http_url(url: str) -> str:
 
 
 def render_hero_header(model_name: str, tavily_connected: bool) -> None:
-    """Render the top editorial SaaS product header bar with safe status pills."""
+    """Render the vibrant gradient hero banner with friendly status pills."""
     safe_model = html.escape(model_name)
-    tavily_class = "status-pill--ok" if tavily_connected else "status-pill--warn"
+    tavily_class = "glass-pill--ok" if tavily_connected else "glass-pill--warn"
     tavily_dot = "status-dot--ok" if tavily_connected else "status-dot--warn"
-    tavily_label = "Tavily Connected" if tavily_connected else "Tavily: Missing Key"
+    tavily_label = "⚡ Live Web Search Ready" if tavily_connected else "⚠️ Search Key Needed"
 
     st.markdown(
         (
             '<div class="hero-bar">'
             '<div class="hero-left">'
-            '<div class="hero-eyebrow"><span class="hero-dot"></span>Multimodal Vision + Live Web RAG</div>'
+            '<div class="hero-eyebrow">✨ AI E-Commerce Studio · Live Market Research</div>'
             '<h1 class="hero-title">AI Product Description &amp; SEO Generator</h1>'
-            '<p class="hero-subtitle">Generate evidence-grounded product copy, SEO metadata, '
-            'verified review synthesis, and competitor benchmarks.</p>'
+            '<p class="hero-subtitle">Upload a product photo or enter a name to instantly get '
+            'ready-to-publish titles, descriptions, keywords, real buyer reviews, and competitor prices.</p>'
             '</div>'
             '<div class="hero-right">'
-            f'<span class="status-pill"><span class="status-dot status-dot--slate"></span>Model: {safe_model}</span>'
-            f'<span class="status-pill {tavily_class}"><span class="status-dot {tavily_dot}"></span>{tavily_label}</span>'
+            f'<span class="glass-pill" title="Active model: {safe_model}">'
+            '<span class="status-dot status-dot--indigo"></span>Powered by Gemini</span>'
+            f'<span class="glass-pill {tavily_class}">'
+            f'<span class="status-dot {tavily_dot}"></span>{tavily_label}</span>'
             '</div>'
             '</div>'
         ),
@@ -96,41 +98,31 @@ def render_hero_header(model_name: str, tavily_connected: bool) -> None:
 
 
 def render_empty_state() -> None:
-    """Render an onboarding workspace card before the first generation runs."""
+    """Render a colorful 3-card onboarding guide before the first generation runs."""
     st.markdown(
         (
             '<div class="empty-state">'
-            '<span class="empty-state-badge">3-Stage Evidence Pipeline</span>'
-            '<h3 class="empty-state-title">Ready to build your product research &amp; SEO package</h3>'
-            '<p class="empty-state-desc">Configure your product inputs in the studio panel on the left. '
-            'The workspace persists across downloads and tab switches once generated.</p>'
-            '<div class="pipeline-list">'
-            '<div class="pipeline-step">'
-            '<span class="pipeline-num">01</span>'
-            '<div>'
-            '<p class="pipeline-step-title">Visual &amp; Context Analysis</p>'
-            '<p class="pipeline-step-desc">Normalizes uploaded product views via EXIF orientation and '
-            'identifies visual search cues when no product name is supplied.</p>'
+            '<h3 class="empty-state-title">Everything you need to launch a product listing</h3>'
+            '<p class="empty-state-desc">Follow the simple steps on the left to build ready-to-publish '
+            'store copy and verified market research in seconds.</p>'
+            '<div class="empty-grid">'
+            '<div class="empty-step-card empty-step-card--indigo">'
+            '<span class="empty-icon-badge empty-icon-badge--indigo">📸</span>'
+            '<h4 class="empty-step-title">Upload or Type</h4>'
+            '<p class="empty-step-desc">Drop product photos or type any item name.</p>'
+            '</div>'
+            '<div class="empty-step-card empty-step-card--emerald">'
+            '<span class="empty-icon-badge empty-icon-badge--emerald">🌐</span>'
+            '<h4 class="empty-step-title">Live Market Check</h4>'
+            '<p class="empty-step-desc">Automatically checks real web listings, reviews, and alternatives.</p>'
+            '</div>'
+            '<div class="empty-step-card empty-step-card--pink">'
+            '<span class="empty-icon-badge empty-icon-badge--pink">🚀</span>'
+            '<h4 class="empty-step-title">Copy &amp; Publish</h4>'
+            '<p class="empty-step-desc">Get SEO titles, bullet points, keywords, and a competitor table ready to export.</p>'
             '</div>'
             '</div>'
-            '<div class="pipeline-step">'
-            '<span class="pipeline-num">02</span>'
-            '<div>'
-            '<p class="pipeline-step-title">Live Web Search &amp; Relevance Filtering</p>'
-            '<p class="pipeline-step-desc">Queries Tavily across product specifications, customer reviews, '
-            'and alternatives while filtering out low-signal directories.</p>'
-            '</div>'
-            '</div>'
-            '<div class="pipeline-step">'
-            '<span class="pipeline-num">03</span>'
-            '<div>'
-            '<p class="pipeline-step-title">10-Section Evidence-Grounded Package</p>'
-            '<p class="pipeline-step-desc">Produces SEO titles, meta copy, feature bullets, sourced reviews, '
-            'buying advice, and a competitor table structured into navigable tabs.</p>'
-            '</div>'
-            '</div>'
-            '</div>'
-            '<div class="empty-state-hint">Tip: Try one of the Quick-Fill Demo Presets in Product Studio to test the full pipeline in one click.</div>'
+            '<div class="empty-callout">👈 New here? Click any Quick Example on the left and hit Generate to see it in action.</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
@@ -144,7 +136,7 @@ def render_kpi_strip(
     raw_count: int,
     market_text: str,
 ) -> None:
-    """Render the compact 4-metric summary strip above the tabbed workspace."""
+    """Render 4 color-coded KPI metric cards above the tabbed workspace."""
     safe_model = html.escape(model_name)
     safe_market = html.escape(market_text or "India")
     sources_ratio = f"{kept_count} / {raw_count}" if raw_count else f"{kept_count} / 0"
@@ -152,20 +144,20 @@ def render_kpi_strip(
     st.markdown(
         (
             '<div class="kpi-grid">'
-            '<div class="kpi-card">'
-            '<div class="kpi-label">Model Used</div>'
+            '<div class="kpi-card kpi-card--indigo">'
+            '<div class="kpi-top"><span class="kpi-icon">🤖</span><span class="kpi-label">AI Engine</span></div>'
             f'<div class="kpi-value kpi-value--mono" title="{safe_model}">{safe_model}</div>'
             '</div>'
-            '<div class="kpi-card">'
-            '<div class="kpi-label">Images Analyzed</div>'
+            '<div class="kpi-card kpi-card--pink">'
+            '<div class="kpi-top"><span class="kpi-icon">📸</span><span class="kpi-label">Photos Analyzed</span></div>'
             f'<div class="kpi-value kpi-value--mono">{image_count}</div>'
             '</div>'
-            '<div class="kpi-card">'
-            '<div class="kpi-label">Vetted Sources Kept</div>'
+            '<div class="kpi-card kpi-card--emerald">'
+            '<div class="kpi-top"><span class="kpi-icon">🔎</span><span class="kpi-label">Live Sources Checked</span></div>'
             f'<div class="kpi-value kpi-value--mono">{sources_ratio}</div>'
             '</div>'
-            '<div class="kpi-card">'
-            '<div class="kpi-label">Target Market</div>'
+            '<div class="kpi-card kpi-card--amber">'
+            '<div class="kpi-top"><span class="kpi-icon">🌍</span><span class="kpi-label">Target Market</span></div>'
             f'<div class="kpi-value" title="{safe_market}">{safe_market}</div>'
             '</div>'
             '</div>'
@@ -205,7 +197,6 @@ def parse_report_sections(report_text: str) -> tuple[str, dict[int, dict[str, st
             "body": body,
         }
 
-    # Require most expected sections so tab views remain complete and never hide text.
     is_structured = len(sections) >= 7 and any(n in sections for n in range(1, 7))
     return preamble, sections, is_structured
 
@@ -233,17 +224,20 @@ def extract_copy_text(body: str) -> str | None:
 
 
 def _char_badge_html(char_count: int, target_min: int, target_max: int) -> str:
-    """Return an HTML character-count badge indicating whether SEO length is on target."""
-    in_range = target_min <= char_count <= target_max
-    css_class = "char-badge--ok" if in_range else "char-badge--warn"
-    return f'<span class="char-badge {css_class}">{char_count} / {target_max} chars</span>'
+    """Return an HTML character-count badge indicating whether SEO length is ideal."""
+    if target_min <= char_count <= target_max:
+        return f'<span class="char-badge char-badge--ok">{char_count} / {target_max} chars ✓ Ideal length</span>'
+    if char_count > target_max:
+        return f'<span class="char-badge char-badge--warn">{char_count} / {target_max} chars · Trim slightly</span>'
+    return f'<span class="char-badge char-badge--warn">{char_count} / {target_max} chars · A bit short</span>'
 
 
 def render_section_block(
     section: dict[str, str],
     char_target: tuple[int, int] | None = None,
+    wrapped_card: bool = False,
 ) -> None:
-    """Render an individual parsed section with an optional live SEO character-count badge."""
+    """Render an individual parsed section with optional mini-card framing and SEO badge."""
     heading_html = html.escape(section["heading"])
     badge_html = ""
     if char_target is not None:
@@ -251,23 +245,30 @@ def render_section_block(
         if copy_value is not None:
             badge_html = _char_badge_html(len(copy_value), char_target[0], char_target[1])
 
-    st.markdown(
-        (
-            '<div class="seo-block-header">'
-            f'<h4 class="seo-block-title">{heading_html}</h4>'
-            f'{badge_html}'
-            '</div>'
-        ),
-        unsafe_allow_html=True,
-    )
-    if section["body"]:
-        st.markdown(section["body"])
+    def _draw_content() -> None:
+        st.markdown(
+            (
+                '<div class="seo-block-header">'
+                f'<h4 class="seo-block-title">{heading_html}</h4>'
+                f'{badge_html}'
+                '</div>'
+            ),
+            unsafe_allow_html=True,
+        )
+        if section["body"]:
+            st.markdown(section["body"])
+        else:
+            st.caption("No content returned for this section.")
+
+    if wrapped_card:
+        with st.container(border=True):
+            _draw_content()
     else:
-        st.caption("No content returned for this section.")
+        _draw_content()
 
 
 def render_evidence_cards(search_results: list[dict]) -> None:
-    """Render candidate Tavily sources as structured, domain-badged evidence cards."""
+    """Render candidate Tavily sources as white cards with colored left category borders."""
     if not search_results:
         st.info(
             "No live source links were returned. External claims, prices, and reviews are not verified in this report."
@@ -295,13 +296,13 @@ def render_evidence_cards(search_results: list[dict]) -> None:
 
         cards_html.append(
             (
-                '<div class="evidence-card">'
+                f'<div class="evidence-card evidence-card--{task}">'
                 '<div class="evidence-card-meta">'
                 '<div class="evidence-pills-left">'
                 f'<span class="task-pill task-pill--{task}">{task_label}</span>'
                 f'<span class="domain-pill">{safe_domain}</span>'
                 '</div>'
-                f'<span class="score-pill">Score: {score}</span>'
+                f'<span class="score-pill">Match: {score}</span>'
                 '</div>'
                 f'<a class="evidence-title" href="{safe_url}" target="_blank" rel="noopener noreferrer">{safe_title}</a>'
                 f'<p class="evidence-snippet">{safe_snippet}</p>'
@@ -317,13 +318,13 @@ def render_evidence_cards(search_results: list[dict]) -> None:
 
 
 def render_footer() -> None:
-    """Render the subtle footer verification disclaimer."""
+    """Render the friendly footer verification reminder."""
     st.markdown(
         (
             '<div class="app-footer">'
             '<span>AI-generated content can be inaccurate. Verify product claims, prices, '
             'review wording, ratings, and source pages before publishing or presenting results.</span>'
-            '<span class="app-footer-tag">Evidence-Grounded SEO Studio</span>'
+            '<span class="app-footer-tag">✨ AI E-Commerce Studio</span>'
             '</div>'
         ),
         unsafe_allow_html=True,
