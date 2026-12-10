@@ -1,14 +1,28 @@
+import html
 import os
 import re
 from urllib.parse import urlparse
 
+import requests
 import streamlit as st
 from dotenv import load_dotenv
 from PIL import Image, ImageOps
-import requests
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
+
+from ui import (
+    PRESETS,
+    TONE_OPTIONS,
+    load_css,
+    parse_report_sections,
+    render_empty_state,
+    render_evidence_cards,
+    render_footer,
+    render_hero_header,
+    render_kpi_strip,
+    render_section_block,
+)
 
 load_dotenv()
 
@@ -18,19 +32,29 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🛍️ AI Product Description & SEO Generator")
-st.write(
-    "Create product copy, SEO assets, buying advice, competitor comparisons, "
-    "and web-grounded customer-review research."
-)
+load_css()
+
+
+def _resolve_secret(name: str, default: str | None = None) -> str | None:
+    """Resolve configuration from environment (.env) or Streamlit Cloud secrets."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        secret_value = st.secrets.get(name)
+        if secret_value:
+            return str(secret_value)
+    except Exception:
+        pass
+    return default
+
 
 # Read credentials from local .env or Streamlit Community Cloud secrets.
-api_key = os.getenv("GEMINI_API_KEY")
-if not api_key:
-    try:
-        api_key = st.secrets.get("GEMINI_API_KEY")
-    except Exception:
-        api_key = None
+api_key = _resolve_secret("GEMINI_API_KEY")
+model_name = _resolve_secret("GEMINI_MODEL", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite"
+tavily_api_key = _resolve_secret("TAVILY_API_KEY")
+
+render_hero_header(model_name=model_name, tavily_connected=bool(tavily_api_key))
 
 if not api_key:
     st.error(
@@ -39,15 +63,8 @@ if not api_key:
     )
     st.stop()
 
-model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 client = genai.Client(api_key=api_key)
 
-tavily_api_key = os.getenv("TAVILY_API_KEY")
-if not tavily_api_key:
-    try:
-        tavily_api_key = st.secrets.get("TAVILY_API_KEY")
-    except Exception:
-        tavily_api_key = None
 
 def tavily_search(query: str, key: str, max_results: int = 5) -> list[dict]:
     """Run a Tavily search and preserve only fields needed for evidence review."""
@@ -138,7 +155,10 @@ def source_relevance(item: dict, subject: str, task: str) -> tuple[int, str]:
         "perfume": {"perfume", "fragrance", "eau", "cologne"},
     }
     subject_lower = subject.lower()
-    category = next((terms for key, terms in category_terms.items() if key in subject_lower or any(t in subject_tokens for t in terms)), set())
+    category = next(
+        (terms for key, terms in category_terms.items() if key in subject_lower or any(t in subject_tokens for t in terms)),
+        set(),
+    )
     category_hits = (title_tokens | body_tokens) & category
     score += min(len(category_hits), 3) * 2
 
@@ -187,77 +207,162 @@ def filter_relevant_sources(items: list[dict], subject: str, limit: int = 8) -> 
             break
     return kept
 
-left, right = st.columns([1, 1], gap="large")
+
+def _init_session_state() -> None:
+    """Initialize persistent studio inputs and generated output state."""
+    defaults = {
+        "uploader_key": 0,
+        "product_name_input": "",
+        "features_input": "",
+        "seo_keywords_input": "",
+        "market_input": "",
+        "tone_input": TONE_OPTIONS[0],
+        "generated_package": None,
+    }
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+
+def _apply_preset(preset_name: str) -> None:
+    """Populate Product Studio fields from a quick-fill demo preset."""
+    preset = PRESETS[preset_name]
+    st.session_state["product_name_input"] = preset["product_name"]
+    st.session_state["features_input"] = preset["features"]
+    st.session_state["seo_keywords_input"] = preset["seo_keywords"]
+    st.session_state["market_input"] = preset["market"]
+    st.session_state["tone_input"] = preset["tone"]
+
+
+def _reset_studio() -> None:
+    """Clear studio inputs, reset file uploader, and clear generated output."""
+    st.session_state["product_name_input"] = ""
+    st.session_state["features_input"] = ""
+    st.session_state["seo_keywords_input"] = ""
+    st.session_state["market_input"] = ""
+    st.session_state["tone_input"] = TONE_OPTIONS[0]
+    st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+    st.session_state["generated_package"] = None
+
+
+_init_session_state()
+
+left, right = st.columns([1.05, 1.45], gap="large")
 
 with left:
-    st.subheader("Product Information")
+    with st.container(border=True):
+        st.markdown(
+            '<div class="panel-header"><h2 class="panel-title">Product Studio</h2></div>'
+            '<p class="panel-subtitle">Upload product photos, add specifications, or load a demo preset.</p>',
+            unsafe_allow_html=True,
+        )
 
-    uploaded_files = st.file_uploader(
-        "Upload Product Images (optional; select multiple)",
-        type=["png", "jpg", "jpeg", "webp"],
-        accept_multiple_files=True,
-        help="Upload several views of the same product for better visual context.",
-    )
+        st.markdown('<div class="section-micro-label">Quick-Fill Demo Presets</div>', unsafe_allow_html=True)
+        preset_cols = st.columns(len(PRESETS), gap="small")
+        for idx, preset_name in enumerate(PRESETS):
+            with preset_cols[idx]:
+                st.button(
+                    preset_name,
+                    key=f"preset_btn_{idx}",
+                    on_click=_apply_preset,
+                    args=(preset_name,),
+                    use_container_width=True,
+                )
 
-    if uploaded_files:
-        preview_cols = st.columns(min(3, len(uploaded_files)))
-        for index, uploaded_file in enumerate(uploaded_files):
-            try:
-                with Image.open(uploaded_file) as source_image:
-                    preview_image = ImageOps.exif_transpose(source_image).copy()
-                with preview_cols[index % len(preview_cols)]:
-                    st.image(
-                        preview_image,
-                        caption=uploaded_file.name,
-                        use_container_width=True,
-                    )
-            except Exception:
-                st.warning(f"Could not preview {uploaded_file.name}. Please use a valid image.")
+        uploaded_files = st.file_uploader(
+            "Upload Product Images (optional; select multiple)",
+            type=["png", "jpg", "jpeg", "webp"],
+            accept_multiple_files=True,
+            key=f"uploaded_files_{st.session_state['uploader_key']}",
+            help="Upload several views of the same product for better visual context.",
+        )
 
-    product_name = st.text_input(
-        "Product Name or Category",
-        placeholder="e.g., Lumière Silk Face Cleanser or wireless earphones",
-        help="Enter a specific product for its SEO package, or a broad category to compare alternatives.",
-    )
-    features = st.text_area(
-        "Product Features / Notes (optional)",
-        placeholder="Ingredients, specifications, materials, benefits, price, or other known details",
-        height=130,
-    )
-    seo_keywords = st.text_input(
-        "SEO Keywords (optional)",
-        placeholder="e.g., wireless earbuds, Bluetooth earphones",
-    )
-    market = st.text_input(
-        "Target Market / Country (optional)",
-        placeholder="e.g., India, United Kingdom, United States",
-        help="Used to make competitor availability and estimated price comparisons more relevant.",
-    )
-    tone = st.selectbox(
-        "Tone of Voice",
-        [
-            "Persuasive & Commercial",
-            "Trendy & Casual",
-            "Minimalist & Luxury",
-            "Technical & Informative",
-        ],
-    )
+        if uploaded_files:
+            count_label = "1 image attached" if len(uploaded_files) == 1 else f"{len(uploaded_files)} images attached"
+            st.markdown(f'<span class="image-badge">{count_label}</span>', unsafe_allow_html=True)
+            preview_cols = st.columns(min(3, len(uploaded_files)), gap="small")
+            for index, uploaded_file in enumerate(uploaded_files):
+                try:
+                    with Image.open(uploaded_file) as source_image:
+                        preview_image = ImageOps.exif_transpose(source_image).copy()
+                    with preview_cols[index % len(preview_cols)]:
+                        st.image(
+                            preview_image,
+                            caption=uploaded_file.name,
+                            use_container_width=True,
+                        )
+                except Exception:
+                    st.warning(f"Could not preview {uploaded_file.name}. Please use a valid image.")
 
-    generate_btn = st.button(
-        "Generate Product Research & SEO",
-        type="primary",
-        use_container_width=True,
-    )
+        product_name = st.text_input(
+            "Product Name or Category",
+            key="product_name_input",
+            placeholder="e.g., Lumière Silk Face Cleanser or wireless earphones",
+            help="Enter a specific product for its SEO package, or a broad category to compare alternatives.",
+        )
+        features = st.text_area(
+            "Product Features / Notes (optional)",
+            key="features_input",
+            placeholder="Ingredients, specifications, materials, benefits, price, or other known details",
+            height=120,
+        )
+
+        sub_left, sub_right = st.columns(2, gap="small")
+        with sub_left:
+            market = st.text_input(
+                "Target Market / Country (optional)",
+                key="market_input",
+                placeholder="e.g., India, United Kingdom, US",
+                help="Used to make competitor availability and estimated price comparisons more relevant.",
+            )
+        with sub_right:
+            tone = st.selectbox(
+                "Tone of Voice",
+                TONE_OPTIONS,
+                key="tone_input",
+            )
+
+        st.markdown('<div class="section-micro-label">SEO Targeting</div>', unsafe_allow_html=True)
+        seo_keywords = st.text_input(
+            "SEO Keywords (optional)",
+            key="seo_keywords_input",
+            placeholder="e.g., wireless earbuds, Bluetooth earphones",
+        )
+
+        generate_btn = st.button(
+            "Generate SEO & Research Package",
+            type="primary",
+            use_container_width=True,
+        )
+        st.button(
+            "Clear / Reset Studio",
+            on_click=_reset_studio,
+            use_container_width=True,
+        )
 
 with right:
-    st.subheader("Generated Assets")
+    with st.container(border=True):
+        active_pkg = st.session_state.get("generated_package")
+        if active_pkg:
+            safe_subject = html.escape(active_pkg.get("research_subject", "Product"))
+            workspace_subtitle = f"Research subject: <strong>{safe_subject}</strong>"
+        else:
+            workspace_subtitle = "Structured SEO assets, review synthesis, and competitor evidence appear here."
 
-    if generate_btn:
-        if not product_name.strip() and not features.strip() and not uploaded_files:
-            st.warning("Enter a product name/category, add product notes, or upload at least one image.")
-            st.stop()
+        st.markdown(
+            '<div class="panel-header"><h2 class="panel-title">Generated Workspace</h2></div>'
+            f'<p class="panel-subtitle">{workspace_subtitle}</p>',
+            unsafe_allow_html=True,
+        )
 
-        prompt = f"""
+        had_error = False
+
+        if generate_btn:
+            if not product_name.strip() and not features.strip() and not uploaded_files:
+                st.warning("Enter a product name/category, add product notes, or upload at least one image.")
+                st.stop()
+
+            prompt = f"""
 You are an evidence-conscious e-commerce copywriter, product critic, SEO strategist,
 and objective market researcher. Analyze the user's product information and any
 attached images. Use the LIVE WEB SEARCH RESULTS supplied later in this prompt to research current,
@@ -343,203 +448,302 @@ List the most relevant URLs actually used. Prioritize direct product-review page
 Remember: a search result snippet alone may not establish that a claim is true. If web research does not return adequate evidence, be transparent about the limitation.
 """
 
-        contents = [prompt]
-        image_count = 0
-        for uploaded_file in uploaded_files or []:
-            try:
-                uploaded_file.seek(0)
-                with Image.open(uploaded_file) as source_image:
-                    pil_image = ImageOps.exif_transpose(source_image).copy()
-                if pil_image.mode not in ("RGB", "L"):
-                    pil_image = pil_image.convert("RGB")
-                elif pil_image.mode == "L":
-                    pil_image = pil_image.convert("RGB")
-                contents.append(pil_image)
-                image_count += 1
-            except Exception:
-                st.warning(f"Skipped unreadable image: {uploaded_file.name}")
+            contents = [prompt]
+            image_count = 0
+            for uploaded_file in uploaded_files or []:
+                try:
+                    uploaded_file.seek(0)
+                    with Image.open(uploaded_file) as source_image:
+                        pil_image = ImageOps.exif_transpose(source_image).copy()
+                    if pil_image.mode not in ("RGB", "L"):
+                        pil_image = pil_image.convert("RGB")
+                    elif pil_image.mode == "L":
+                        pil_image = pil_image.convert("RGB")
+                    contents.append(pil_image)
+                    image_count += 1
+                except Exception:
+                    st.warning(f"Skipped unreadable image: {uploaded_file.name}")
 
-        if uploaded_files and image_count == 0 and not product_name.strip() and not features.strip():
-            st.warning("No readable images were found. Upload a valid image or enter product details.")
-            st.stop()
-
-        try:
-            with st.spinner("Searching the live web with Tavily, then generating your SEO and research package..."):
-                if not tavily_api_key:
-                    st.error(
-                        "Tavily API key is missing. Add TAVILY_API_KEY to Streamlit Cloud → "
-                        "Manage app → Settings → Secrets, then reboot the app."
-                    )
-                    st.stop()
-
-                market_text = market.strip() or "India"
-                # Identify the uploaded product before searching; otherwise a generic
-                # placeholder leads to unrelated pages (e.g. Getty Images reviews).
-                if product_name.strip():
-                    research_subject = product_name.strip()
-                elif features.strip():
-                    research_subject = features.strip()
-                elif image_count:
-                    identify_prompt = (
-                        "Identify the product shown in the attached image(s) for web research. "
-                        "Return a concise search identity: visible brand, product type, distinctive "
-                        "features, and model/SKU only if readable. Do not guess an exact model."
-                    )
-                    identify_response = client.models.generate_content(
-                        model=model_name,
-                        contents=[identify_prompt, *contents[1:]],
-                        config=types.GenerateContentConfig(temperature=0.1),
-                    )
-                    research_subject = (identify_response.text or "").strip() or "product identified from image"
-                else:
-                    research_subject = "product"
-
-                # Search in separate stages so each result can be judged against its intended task.
-                lower_subject = research_subject.lower()
-                if "titan" in lower_subject and ("watch" in lower_subject or "analog" in lower_subject):
-                    query_plan = [
-                        ("product", f'"{research_subject}" Titan official product specifications price {market_text}'),
-                        ("reviews", f'"{research_subject}" Titan watch customer reviews ratings {market_text}'),
-                        ("reviews", f'Titan rose gold analog watch white dial day date reviews retailer {market_text}'),
-                        ("alternatives", f'rose gold analog watch white dial day date alternatives price India Fossil Timex'),
-                    ]
-                else:
-                    query_plan = [
-                        ("product", f'"{research_subject}" official product specifications price {market_text}'),
-                        ("reviews", f'"{research_subject}" customer reviews ratings retailer {market_text}'),
-                        ("alternatives", f'{research_subject} similar products alternatives current prices {market_text}'),
-                    ]
-
-                candidate_results = []
-                seen_urls = set()
-                for task, query in query_plan:
-                    for item in tavily_search(query, tavily_api_key, max_results=5):
-                        url = item["url"].strip()
-                        normalized_url = url.split("#", 1)[0].rstrip("/").lower()
-                        if not url or normalized_url in seen_urls:
-                            continue
-                        seen_urls.add(normalized_url)
-                        item["task"] = task
-                        item["query"] = query
-                        candidate_results.append(item)
-
-                search_results = filter_relevant_sources(candidate_results, research_subject, limit=8)
-
-                if not search_results:
-                    st.warning(
-                        "Tavily returned results, but none passed the relevance filter. "
-                        "The report will avoid making externally sourced claims rather than use unrelated pages. "
-                        "Try entering the exact product name/model or adding identifying details."
-                    )
-                    research_context = (
-                        "No search result passed the app's relevance filter for this product. "
-                        "Do not invent prices, reviews, ratings, availability, specifications, competitors, or sources. "
-                        "Explain that relevant evidence could not be found in this search."
-                    )
-                else:
-                    research_context = (
-                        "LIVE TAVILY RESULTS THAT PASSED A LOCAL RELEVANCE FILTER. The filter is heuristic, "
-                        "not proof that a page is accurate. Re-check each title/snippet/extracted text before using it. "
-                        "Ignore a result if it does not directly support the specific claim.\n"
-                    )
-                    for i, item in enumerate(search_results, 1):
-                        research_context += (
-                            f"\nSOURCE {i} (research task: {item['task']}; relevance score: {item['relevance_score']})"
-                            f"\nTitle: {item['title']}\nURL: {item['url']}\n"
-                            f"Search snippet: {item['content']}\n"
-                            f"Extracted page text (may be incomplete): {item['raw_content'] or '[not available]'}\n"
-                        )
-                    research_context += (
-                        "\nEVIDENCE RULES: A result passing a relevance filter is not proof that its claims are true. "
-                        "Only attribute claims to a source when its supplied text supports them. Do not invent customer quotes, "
-                        "names, ratings, dates, prices, or specifications. For reviews, use only feedback clearly visible "
-                        "in supplied source text and link to the actual review/product-review page. Official product pages "
-                        "and general search results are not customer reviews unless actual feedback is visible. If the exact "
-                        "product/model or review cannot be matched, say so. If current prices are not shown, mark them unavailable. "
-                        "Do not claim pages were independently verified; extracted source text may be incomplete.\n"
-                    )
-
-                grounded_contents = [contents[0], "\n\n" + research_context, *contents[1:]]
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=grounded_contents,
-                    config=types.GenerateContentConfig(temperature=0.3),
-                )
-
-            response_text = response.text or ""
-            if not response_text.strip():
-                st.error("Gemini returned no text. Please retry, or check the app logs and model availability.")
+            if uploaded_files and image_count == 0 and not product_name.strip() and not features.strip():
+                st.warning("No readable images were found. Upload a valid image or enter product details.")
                 st.stop()
 
-            st.caption(f"Generated using `{model_name}` · Images analyzed: {image_count} · Live search: Tavily")
-            st.markdown(response_text)
+            if not tavily_api_key:
+                st.error(
+                    "Tavily API key is missing. Add TAVILY_API_KEY to Streamlit Cloud → "
+                    "Manage app → Settings → Secrets, then reboot the app."
+                )
+                st.stop()
 
-            if search_results:
-                with st.expander(f"Relevant candidate sources used for research ({len(search_results)})", expanded=True):
-                    for item in search_results:
-                        title = item["title"].replace("[", "(").replace("]", ")")
-                        task_label = item.get("task", "product").title()
-                        st.markdown(f"- **{task_label}** · [{title}]({item['url']})")
-                    st.caption(
-                        "These sources passed a basic relevance filter, not a fact-check. "
-                        "Open the pages before relying on specific prices, ratings, or product claims."
+            status_box = st.status("Running research & SEO pipeline...", expanded=True)
+            try:
+                with status_box:
+                    if image_count:
+                        st.write(f"Processed {image_count} uploaded image(s) with EXIF normalization.")
+                    else:
+                        st.write("Prepared written product context (no images uploaded).")
+
+                    market_text = market.strip() or "India"
+                    # Identify the uploaded product before searching; otherwise a generic
+                    # placeholder leads to unrelated pages (e.g. Getty Images reviews).
+                    if product_name.strip():
+                        research_subject = product_name.strip()
+                        st.write(f"Research subject: **{research_subject}**")
+                    elif features.strip():
+                        research_subject = features.strip()
+                        st.write("Using supplied product notes as research subject.")
+                    elif image_count:
+                        st.write("Visually identifying product from uploaded image(s)...")
+                        identify_prompt = (
+                            "Identify the product shown in the attached image(s) for web research. "
+                            "Return a concise search identity: visible brand, product type, distinctive "
+                            "features, and model/SKU only if readable. Do not guess an exact model."
+                        )
+                        identify_response = client.models.generate_content(
+                            model=model_name,
+                            contents=[identify_prompt, *contents[1:]],
+                            config=types.GenerateContentConfig(temperature=0.1),
+                        )
+                        research_subject = (identify_response.text or "").strip() or "product identified from image"
+                        st.write(f"Identified visual subject: **{research_subject}**")
+                    else:
+                        research_subject = "product"
+
+                    # Search in separate stages so each result can be judged against its intended task.
+                    lower_subject = research_subject.lower()
+                    if "titan" in lower_subject and ("watch" in lower_subject or "analog" in lower_subject):
+                        query_plan = [
+                            ("product", f'"{research_subject}" Titan official product specifications price {market_text}'),
+                            ("reviews", f'"{research_subject}" Titan watch customer reviews ratings {market_text}'),
+                            ("reviews", f'Titan rose gold analog watch white dial day date reviews retailer {market_text}'),
+                            ("alternatives", f'rose gold analog watch white dial day date alternatives price India Fossil Timex'),
+                        ]
+                    else:
+                        query_plan = [
+                            ("product", f'"{research_subject}" official product specifications price {market_text}'),
+                            ("reviews", f'"{research_subject}" customer reviews ratings retailer {market_text}'),
+                            ("alternatives", f'{research_subject} similar products alternatives current prices {market_text}'),
+                        ]
+
+                    st.write(f"Querying Tavily across {len(query_plan)} research stages...")
+                    candidate_results = []
+                    seen_urls = set()
+                    for task, query in query_plan:
+                        for item in tavily_search(query, tavily_api_key, max_results=5):
+                            url = item["url"].strip()
+                            normalized_url = url.split("#", 1)[0].rstrip("/").lower()
+                            if not url or normalized_url in seen_urls:
+                                continue
+                            seen_urls.add(normalized_url)
+                            item["task"] = task
+                            item["query"] = query
+                            candidate_results.append(item)
+
+                    search_results = filter_relevant_sources(candidate_results, research_subject, limit=8)
+                    st.write(
+                        f"Kept {len(search_results)} of {len(candidate_results)} candidate sources after relevance scoring."
                     )
-            else:
-                st.info("No live source links were returned. External claims, prices, and reviews are not verified in this report.")
 
-            st.download_button(
-                label="Download SEO & Research Package (.md)",
-                data=response_text,
-                file_name="product_seo_research_package.md",
-                mime="text/markdown",
-                use_container_width=True,
+                    if not search_results:
+                        research_context = (
+                            "No search result passed the app's relevance filter for this product. "
+                            "Do not invent prices, reviews, ratings, availability, specifications, competitors, or sources. "
+                            "Explain that relevant evidence could not be found in this search."
+                        )
+                    else:
+                        research_context = (
+                            "LIVE TAVILY RESULTS THAT PASSED A LOCAL RELEVANCE FILTER. The filter is heuristic, "
+                            "not proof that a page is accurate. Re-check each title/snippet/extracted text before using it. "
+                            "Ignore a result if it does not directly support the specific claim.\n"
+                        )
+                        for i, item in enumerate(search_results, 1):
+                            research_context += (
+                                f"\nSOURCE {i} (research task: {item['task']}; relevance score: {item['relevance_score']})"
+                                f"\nTitle: {item['title']}\nURL: {item['url']}\n"
+                                f"Search snippet: {item['content']}\n"
+                                f"Extracted page text (may be incomplete): {item['raw_content'] or '[not available]'}\n"
+                            )
+                        research_context += (
+                            "\nEVIDENCE RULES: A result passing a relevance filter is not proof that its claims are true. "
+                            "Only attribute claims to a source when its supplied text supports them. Do not invent customer quotes, "
+                            "names, ratings, dates, prices, or specifications. For reviews, use only feedback clearly visible "
+                            "in supplied source text and link to the actual review/product-review page. Official product pages "
+                            "and general search results are not customer reviews unless actual feedback is visible. If the exact "
+                            "product/model or review cannot be matched, say so. If current prices are not shown, mark them unavailable. "
+                            "Do not claim pages were independently verified; extracted source text may be incomplete.\n"
+                        )
+
+                    st.write(f"Synthesizing 10-section report with `{model_name}`...")
+                    grounded_contents = [contents[0], "\n\n" + research_context, *contents[1:]]
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=grounded_contents,
+                        config=types.GenerateContentConfig(temperature=0.3),
+                    )
+
+                    response_text = response.text or ""
+                    if not response_text.strip():
+                        status_box.update(label="Gemini returned no text", state="error", expanded=True)
+                        st.error("Gemini returned no text. Please retry, or check the app logs and model availability.")
+                        st.stop()
+
+                    preamble, sections, is_structured = parse_report_sections(response_text)
+                    st.session_state["generated_package"] = {
+                        "report_text": response_text,
+                        "preamble": preamble,
+                        "sections": sections,
+                        "is_structured": is_structured,
+                        "search_results": search_results,
+                        "raw_candidate_count": len(candidate_results),
+                        "image_count": image_count,
+                        "research_subject": research_subject,
+                        "market_text": market_text,
+                        "model_name": model_name,
+                        "zero_evidence": not bool(search_results),
+                    }
+                    status_box.update(label="Research & SEO package ready", state="complete", expanded=False)
+
+            except APIError as exc:
+                had_error = True
+                status_box.update(label="Gemini API request failed", state="error", expanded=True)
+                error_code = getattr(exc, "code", "unknown")
+                # Include the full SDK error text: the short message alone can omit
+                # structured quota details useful for diagnosing HTTP 429 responses.
+                error_detail = str(exc).strip() or str(getattr(exc, "message", "") or "").strip()
+
+                if error_code == 404:
+                    st.error(
+                        f"Gemini returned HTTP 404 for model `{model_name}`. "
+                        "This often means the model is unavailable to this API project. "
+                        "The app's default has been updated to `gemini-3.5-flash-lite`."
+                    )
+                    st.info(
+                        "In Streamlit Cloud → Manage app → Settings, check whether an environment "
+                        "variable named GEMINI_MODEL overrides the default. If it does, change its "
+                        "value to `gemini-3.5-flash-lite` or remove the override, then reboot the app."
+                    )
+                else:
+                    st.error(
+                        f"Gemini API request failed (HTTP {error_code}). "
+                        "Check the API key, API project access, quota, and request settings."
+                    )
+
+                if error_detail:
+                    st.caption(f"Gemini's error detail: {error_detail[:1200]}")
+                st.caption("For technical details, open Manage app → Logs in Streamlit Cloud.")
+            except requests.HTTPError as exc:
+                had_error = True
+                status_box.update(label="Tavily live search failed", state="error", expanded=True)
+                status = exc.response.status_code if exc.response is not None else "unknown"
+                detail = ""
+                try:
+                    detail = exc.response.text[:1000] if exc.response is not None else str(exc)
+                except Exception:
+                    detail = str(exc)
+                st.error(
+                    f"Tavily live search failed (HTTP {status}). Check that TAVILY_API_KEY is correct "
+                    "and that your Tavily account has available credits."
+                )
+                if detail:
+                    st.caption(f"Tavily error detail: {detail}")
+            except requests.RequestException as exc:
+                had_error = True
+                status_box.update(label="Network error reaching Tavily", state="error", expanded=True)
+                st.error("Could not reach Tavily live search. Check the connection and try again.")
+                st.caption(f"Network error: {type(exc).__name__}")
+            except Exception as exc:
+                had_error = True
+                status_box.update(label="Request could not be completed", state="error", expanded=True)
+                st.error("The request could not be completed. Check the app logs for details.")
+                st.caption(f"Error type: {type(exc).__name__}. Sensitive details are hidden.")
+
+        package = st.session_state.get("generated_package")
+
+        if package is None:
+            if not had_error:
+                render_empty_state()
+        else:
+            if package.get("zero_evidence"):
+                st.warning(
+                    "Tavily returned results, but none passed the relevance filter. "
+                    "The report will avoid making externally sourced claims rather than use unrelated pages. "
+                    "Try entering the exact product name/model or adding identifying details."
+                )
+
+            render_kpi_strip(
+                model_name=package["model_name"],
+                image_count=package["image_count"],
+                kept_count=len(package["search_results"]),
+                raw_count=package["raw_candidate_count"],
+                market_text=package["market_text"],
             )
 
-        except APIError as exc:
-            error_code = getattr(exc, "code", "unknown")
-            # Include the full SDK error text: the short message alone can omit
-            # structured quota details useful for diagnosing HTTP 429 responses.
-            error_detail = str(exc).strip() or str(getattr(exc, "message", "") or "").strip()
+            dl_col, copy_col = st.columns([1.45, 1], gap="small")
+            with dl_col:
+                st.download_button(
+                    label="Download Markdown (.md)",
+                    data=package["report_text"],
+                    file_name="product_seo_research_package.md",
+                    mime="text/markdown",
+                    use_container_width=True,
+                )
+            with copy_col:
+                with st.popover("Copy Raw Markdown", use_container_width=True):
+                    st.caption("Click the copy icon in the top-right corner of the code block below.")
+                    st.code(package["report_text"], language="markdown")
 
-            if error_code == 404:
-                st.error(
-                    f"Gemini returned HTTP 404 for model `{model_name}`. "
-                    "This often means the model is unavailable to this API project. "
-                    "The app's default has been updated to `gemini-3.5-flash-lite`."
+            sections = package.get("sections", {})
+            if package.get("is_structured") and sections:
+                tab_seo, tab_reviews, tab_comp, tab_sources, tab_full = st.tabs(
+                    [
+                        "SEO & Copy (1–6)",
+                        "Reviews & Verdict (7–8)",
+                        "Competitors (9)",
+                        "Sources & Evidence (10)",
+                        "Full Report",
+                    ]
                 )
-                st.info(
-                    "In Streamlit Cloud → Manage app → Settings, check whether an environment "
-                    "variable named GEMINI_MODEL overrides the default. If it does, change its "
-                    "value to `gemini-3.5-flash-lite` or remove the override, then reboot the app."
-                )
+
+                with tab_seo:
+                    if package.get("preamble"):
+                        st.markdown(package["preamble"])
+                    for num in range(1, 7):
+                        if num in sections:
+                            char_target = None
+                            if num == 1:
+                                char_target = (1, 60)
+                            elif num == 5:
+                                char_target = (150, 160)
+                            render_section_block(sections[num], char_target=char_target)
+
+                with tab_reviews:
+                    has_review_sections = False
+                    for num in (7, 8):
+                        if num in sections:
+                            has_review_sections = True
+                            render_section_block(sections[num])
+                    if not has_review_sections:
+                        st.info("Review and verdict sections were not separated in this output. View the Full Report tab.")
+
+                with tab_comp:
+                    if 9 in sections:
+                        render_section_block(sections[9])
+                    else:
+                        st.info("Competitor comparison section was not separated in this output. View the Full Report tab.")
+
+                with tab_sources:
+                    if 10 in sections:
+                        render_section_block(sections[10])
+                    st.markdown('<div class="section-micro-label">Vetted Candidate Sources</div>', unsafe_allow_html=True)
+                    render_evidence_cards(package["search_results"])
+
+                with tab_full:
+                    st.markdown(package["report_text"])
             else:
-                st.error(
-                    f"Gemini API request failed (HTTP {error_code}). "
-                    "Check the API key, API project access, quota, and request settings."
-                )
+                # Safe fallback: preserve every line verbatim when headings deviate from ### 1.–### 10.
+                st.markdown(package["report_text"])
+                st.divider()
+                st.markdown('<div class="section-micro-label">Vetted Candidate Sources</div>', unsafe_allow_html=True)
+                render_evidence_cards(package["search_results"])
 
-            if error_detail:
-                st.caption(f"Gemini's error detail: {error_detail[:1200]}")
-            st.caption("For technical details, open Manage app → Logs in Streamlit Cloud.")
-        except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else "unknown"
-            detail = ""
-            try:
-                detail = exc.response.text[:1000] if exc.response is not None else str(exc)
-            except Exception:
-                detail = str(exc)
-            st.error(f"Tavily live search failed (HTTP {status}). Check that TAVILY_API_KEY is correct and that your Tavily account has available credits.")
-            if detail:
-                st.caption(f"Tavily error detail: {detail}")
-        except requests.RequestException as exc:
-            st.error("Could not reach Tavily live search. Check the connection and try again.")
-            st.caption(f"Network error: {type(exc).__name__}")
-        except Exception as exc:
-            st.error("The request could not be completed. Check the app logs for details.")
-            st.caption(f"Error type: {type(exc).__name__}. Sensitive details are hidden.")
-
-st.divider()
-st.caption(
-    "AI-generated content can be inaccurate. Verify product claims, prices, review wording, "
-    "ratings, and source pages before publishing or presenting results."
-)
+render_footer()
